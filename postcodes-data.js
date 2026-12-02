@@ -113,7 +113,8 @@
           ...rng(2311, 2312), ...rng(2328, 2411),
           ...rng(2420, 2490), ...rng(2536, 2551),
           ...rng(2575, 2594), ...rng(2618, 2739),
-          ...rng(2787, 2898)
+          ...rng(2787, 2898),
+          2899 /* Norfolk Island — listed separately under Regional Australia */
         ],
         VIC: [
           3139,

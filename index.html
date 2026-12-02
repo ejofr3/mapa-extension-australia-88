@@ -2,115 +2,100 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Australia WHV 462 – Eligible Work Areas Map</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; }
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; background: #0f172a; }
-    #map { width: 100vw; height: 100vh; }
+    #map { position: fixed; inset: 0; }
+    .card { background: rgba(255,255,255,0.97); box-shadow: 0 4px 20px rgba(0,0,0,0.25); }
 
-    /* ── loading overlay ─────────────────────────────────────── */
-    #loading {
-      position: fixed; inset: 0; z-index: 4000;
-      background: rgba(15, 23, 42, 0.93);
-      display: flex; flex-direction: column;
-      align-items: center; justify-content: center; color: #fff;
-    }
-    .spinner {
-      width: 48px; height: 48px;
-      border: 4px solid rgba(255,255,255,0.2);
-      border-top-color: #fff; border-radius: 50%;
-      animation: spin 0.85s linear infinite;
-      margin-bottom: 16px;
-    }
+    /* ── loading ─────────────────────────────────────────────── */
+    #loading { position: fixed; inset: 0; z-index: 4000; background: rgba(15,23,42,0.93);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; }
+    .spinner { width: 48px; height: 48px; border: 4px solid rgba(255,255,255,0.2);
+      border-top-color: #fff; border-radius: 50%; animation: spin .85s linear infinite; margin-bottom: 16px; }
     @keyframes spin { to { transform: rotate(360deg); } }
     #loading h2 { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
-    #loading p  { font-size: 13px; opacity: 0.6; }
-    #load-err   { display: none; color: #fca5a5; margin-top: 12px; text-align: center; max-width: 380px; font-size: 13px; }
+    #loading p  { font-size: 13px; opacity: .6; }
+    #load-err { display: none; color: #fca5a5; margin-top: 12px; text-align: center; max-width: 380px; font-size: 13px; }
 
-    /* ── title bar ───────────────────────────────────────────── */
-    #title {
-      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
-      background: rgba(255,255,255,0.97);
-      padding: 10px 20px; border-radius: 12px;
-      z-index: 1000; text-align: center;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.25);
-      max-width: 92vw; pointer-events: none;
-    }
-    #title h1 { font-size: 14px; color: #0f172a; font-weight: 700; }
-    #title p  { font-size: 11px; color: #dc2626; font-weight: 600; margin-top: 3px; }
+    /* ── top bar: title + search ─────────────────────────────── */
+    #topbar { position: fixed; z-index: 1000; top: 12px; left: 50%; transform: translateX(-50%);
+      width: min(440px, calc(100vw - 24px)); border-radius: 12px; padding: 9px 12px 10px; }
+    #topbar h1 { font-size: 14px; color: #0f172a; font-weight: 700; line-height: 1.3; }
+    #topbar .warn { font-size: 11px; color: #dc2626; font-weight: 600; margin-top: 2px; }
+    #search-wrap { position: relative; margin-top: 8px; }
+    #search { width: 100%; font-size: 16px; /* 16px stops iOS zooming in */
+      padding: 8px 34px 8px 11px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: #0f172a; }
+    #search:focus { outline: 2px solid #3b82f6; outline-offset: -1px; }
+    #search-clear { position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      border: 0; background: none; font-size: 18px; color: #94a3b8; cursor: pointer; padding: 2px 6px; display: none; }
+    #results { list-style: none; margin-top: 6px; max-height: 45vh; overflow-y: auto; display: none;
+      border-top: 1px solid #e2e8f0; }
+    #results li { padding: 8px 4px; border-bottom: 1px solid #f1f5f9; cursor: pointer; font-size: 13px; color: #1e293b; }
+    #results li:hover, #results li.sel { background: #eff6ff; }
+    #results .r-pc { font-weight: 700; margin-right: 6px; }
+    #results .r-sub { color: #64748b; font-size: 12px; }
+    #results .r-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-left: 4px; vertical-align: 1px; }
+    #results .r-none { color: #64748b; cursor: default; }
 
-    /* ── legend panel ────────────────────────────────────────── */
-    #legend {
-      position: fixed; top: 80px; right: 14px;
-      background: rgba(255,255,255,0.97);
-      border-radius: 12px; z-index: 1000;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.25);
-      width: 280px; max-height: calc(100vh - 110px);
-      display: flex; flex-direction: column;
-      overflow: hidden;
-    }
-    #legend-header {
-      padding: 10px 14px 8px;
-      border-bottom: 1px solid #e2e8f0;
-      flex-shrink: 0;
-      display: flex; align-items: center; justify-content: space-between;
-    }
-    #legend-header span { font-size: 11px; font-weight: 700; text-transform: uppercase;
-                          letter-spacing: .6px; color: #64748b; }
-    #legend-toggle-all {
-      font-size: 10px; padding: 2px 7px; border-radius: 5px;
-      border: 1px solid #cbd5e1; background: #f8fafc;
-      cursor: pointer; color: #475569;
-    }
-    #legend-toggle-all:hover { background: #e2e8f0; }
+    /* ── zones panel (side panel on laptop, bottom sheet on phone) ── */
+    #legend { position: fixed; z-index: 1000; top: 12px; right: 12px; width: 290px;
+      max-height: calc(100vh - 24px); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
+    #legend-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0; flex-shrink: 0; cursor: pointer; user-select: none; }
+    #legend-header .lh-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: #64748b; }
+    #legend-header .lh-count { font-size: 12px; color: #0f172a; font-weight: 600; margin-left: auto; white-space: nowrap; }
+    #legend-header .lh-chev { font-size: 12px; color: #64748b; transition: transform .2s; }
+    #legend.collapsed .lh-chev { transform: rotate(180deg); }
+    #legend.collapsed #legend-body { display: none; }
+    #legend.collapsed #legend-header { border-bottom: 0; }
+    #legend-body { overflow-y: auto; flex: 1; -webkit-overflow-scrolling: touch; }
+    #legend-tools { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px 4px; }
+    #legend-tools p { font-size: 10.5px; color: #64748b; line-height: 1.35; }
+    #legend-toggle-all { font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid #cbd5e1;
+      background: #f8fafc; cursor: pointer; color: #475569; white-space: nowrap; }
 
-    #legend-scroll { overflow-y: auto; padding: 8px 0 12px; flex: 1; }
-
-    .zone-card {
-      padding: 8px 14px;
-      border-left: 4px solid transparent;
-      transition: background .15s;
-    }
-    .zone-card:hover { background: #f8fafc; }
-
-    .zone-header {
-      display: flex; align-items: center; gap: 8px; margin-bottom: 5px;
-    }
-    .zone-toggle {
-      width: 16px; height: 16px; cursor: pointer; flex-shrink: 0;
-      accent-color: inherit;
-    }
+    .zone-card { border-left: 4px solid transparent; margin: 4px 0; }
+    .zone-row { display: flex; align-items: center; gap: 8px; padding: 7px 12px 7px 10px; }
+    .zone-row label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1; min-width: 0; }
+    .zone-toggle { width: 18px; height: 18px; cursor: pointer; flex-shrink: 0; }
     .zone-emoji { font-size: 16px; flex-shrink: 0; }
-    .zone-name  { font-size: 12px; font-weight: 700; color: #1e293b; line-height: 1.3; }
-
-    .zone-desc  { font-size: 11px; color: #475569; line-height: 1.5; margin-bottom: 5px; padding-left: 24px; }
-    .zone-works { padding-left: 24px; }
-    .work-item  { font-size: 11px; color: #334155; margin-bottom: 2px; }
-
-    .zone-divider { height: 1px; background: #f1f5f9; margin: 6px 14px; }
-
-    /* ── stat badge ──────────────────────────────────────────── */
-    #stats {
-      position: fixed; bottom: 16px; left: 14px;
-      background: rgba(255,255,255,0.97);
-      padding: 8px 14px; border-radius: 10px;
-      z-index: 1000; font-size: 12px; color: #475569;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
-    }
-    #stats strong { color: #0f172a; font-size: 20px; display: block; }
+    .zone-name  { font-size: 13px; font-weight: 700; color: #1e293b; line-height: 1.25; }
+    .zone-more { border: 0; background: none; color: #64748b; font-size: 11px; cursor: pointer; padding: 4px; white-space: nowrap; }
+    .zone-details { display: none; padding: 0 12px 8px 36px; }
+    .zone-card.open .zone-details { display: block; }
+    .zone-desc { font-size: 11.5px; color: #475569; line-height: 1.45; margin-bottom: 4px; }
+    .work-item { font-size: 11.5px; color: #334155; margin-bottom: 2px; line-height: 1.35; }
+    #legend-foot { font-size: 10px; color: #94a3b8; padding: 6px 12px 10px; line-height: 1.4; }
 
     /* ── popup ───────────────────────────────────────────────── */
-    .pc-popup { min-width: 200px; }
-    .pc-popup .pc-num { font-size: 18px; font-weight: 800; color: #0f172a; }
-    .pc-popup .pc-state { font-size: 12px; color: #64748b; margin-bottom: 8px; }
-    .pc-popup .zones-title { font-size: 11px; font-weight: 600; text-transform: uppercase;
-                             letter-spacing: .5px; color: #94a3b8; margin-bottom: 5px; }
-    .zone-badge {
-      display: inline-flex; align-items: center; gap: 4px;
-      padding: 3px 9px; border-radius: 12px; color: #fff;
-      font-size: 11px; font-weight: 600; margin: 2px 2px 2px 0;
+    .leaflet-popup-content { margin: 12px 14px; }
+    .pc-popup { min-width: 210px; max-width: 270px; }
+    .pc-popup .pc-num { font-size: 19px; font-weight: 800; color: #0f172a; }
+    .pc-popup .pc-state { font-size: 11px; color: #64748b; font-weight: 600; margin-left: 4px; }
+    .pc-popup .pc-towns { font-size: 13px; color: #1e293b; line-height: 1.4; margin: 4px 0 9px; }
+    .pc-popup .pc-towns button { border: 0; background: none; color: #2563eb; font-size: 12px; cursor: pointer; padding: 0; }
+    .pc-popup .zones-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; color: #94a3b8; margin-bottom: 4px; }
+    .zone-badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 12px; color: #fff;
+      font-size: 11px; font-weight: 600; margin: 2px 2px 2px 0; }
+    .pc-none { font-size: 12px; color: #991b1b; background: #fee2e2; border-radius: 6px; padding: 5px 7px; }
+    .pc-note { font-size: 11px; color: #92400e; background: #fef3c7; border-radius: 6px; padding: 5px 7px; margin-top: 8px; line-height: 1.4; }
+
+    /* ── phone / narrow screens ──────────────────────────────── */
+    @media (max-width: 760px) {
+      #topbar { top: max(8px, env(safe-area-inset-top)); width: calc(100vw - 16px); padding: 8px 10px 9px; }
+      #topbar h1 { font-size: 13px; }
+      #topbar .warn { font-size: 10.5px; }
+      #search-wrap { margin-top: 6px; }
+      #legend { top: auto; right: 8px; left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); width: auto;
+        max-height: 55vh; border-radius: 14px; }
+      #legend-header { padding: 12px 14px; }
+      .leaflet-bottom.leaflet-right { bottom: 62px; }
+      .leaflet-control-attribution { font-size: 9px; }
     }
   </style>
 </head>
@@ -125,22 +110,31 @@
   <div id="load-err"></div>
 </div>
 
-<div id="title">
-  <h1>🗺️ Australia Work &amp; Holiday Visa (Subclass 462) — Eligible Work Areas</h1>
-  <p>⚠️ This map is for subclass 462 only and may NOT be valid for subclass 417</p>
-</div>
-
-<div id="legend">
-  <div id="legend-header">
-    <span>Work Zones</span>
-    <button id="legend-toggle-all">Toggle all</button>
+<div id="topbar" class="card">
+  <h1>🗺️ WHV 462 — Specified Work Areas</h1>
+  <div class="warn">⚠️ Subclass 462 only. May NOT apply to subclass 417.</div>
+  <div id="search-wrap">
+    <input id="search" type="search" placeholder="Search a postcode or town…" autocomplete="off"
+           autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" />
+    <button id="search-clear" aria-label="Clear search">×</button>
   </div>
-  <div id="legend-scroll"></div>
+  <ul id="results"></ul>
 </div>
 
-<div id="stats">
-  <strong id="stat-n">–</strong>
-  postcodes displayed
+<div id="legend" class="card">
+  <div id="legend-header" role="button" aria-expanded="true" tabindex="0">
+    <span class="lh-title">Work zones</span>
+    <span class="lh-count"><span id="stat-n">–</span> postcodes</span>
+    <span class="lh-chev">▾</span>
+  </div>
+  <div id="legend-body">
+    <div id="legend-tools">
+      <p>Overlaps show the first ticked zone. Tap an area to see every zone it's in.</p>
+      <button id="legend-toggle-all">Toggle all</button>
+    </div>
+    <div id="legend-scroll"></div>
+    <div id="legend-foot">Boundaries are approximate (ABS postcode areas). PO-box-only postcodes have no area on the map; use search to look them up. Always confirm with Home Affairs before relying on it.</div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -211,165 +205,274 @@ const ZONE_UI = {
   }
 };
 
-/* ── Map init ─────────────────────────────────────────────────────────────── */
-const map = L.map('map', { preferCanvas: true }).setView([-25.5, 134], 4);
+const ZONE_ORDER = Object.keys(ZONE_UI);
+const STATE_NAMES = { NSW: 'NSW', VIC: 'VIC', QLD: 'QLD', SA: 'SA', WA: 'WA', TAS: 'TAS', NT: 'NT', ACT: 'ACT' };
+const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ── Map ──────────────────────────────────────────────────────────────────── */
+const map = L.map('map', { preferCanvas: true, zoomControl: false }).setView([-26, 134], isPhone() ? 3 : 4);
+L.control.zoom({ position: 'bottomright' }).addTo(map);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · postcode boundaries ABS POA via ferocia/australia-geojsons · data: Dept of Home Affairs',
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · ABS POA boundaries · towns: matthewproctor/australianpostcodes · data: Dept of Home Affairs',
   maxZoom: 18
 }).addTo(map);
 
-/* ── Build legend ─────────────────────────────────────────────────────────── */
+/* Keep popups clear of the top bar and the zones panel. */
+function popupPadding() {
+  const top = document.getElementById('topbar').getBoundingClientRect().bottom + 10;
+  const lg = document.getElementById('legend').getBoundingClientRect();
+  return isPhone()
+    ? { autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [10, window.innerHeight - lg.top + 10] }
+    : { autoPanPaddingTopLeft: [10, top], autoPanPaddingBottomRight: [lg.width + 24, 10] };
+}
+
+/* ── Zones panel ──────────────────────────────────────────────────────────── */
+const legend = document.getElementById('legend');
+const legendHeader = document.getElementById('legend-header');
 const legendScroll = document.getElementById('legend-scroll');
 const checkboxes = {};
 
-Object.entries(ZONE_UI).forEach(([key, ui], idx) => {
-  if (idx > 0) {
-    const div = document.createElement('div');
-    div.className = 'zone-divider';
-    legendScroll.appendChild(div);
-  }
+function setCollapsed(c) {
+  legend.classList.toggle('collapsed', c);
+  legendHeader.setAttribute('aria-expanded', String(!c));
+}
+setCollapsed(isPhone());   // phone: start collapsed so the map is visible
+legendHeader.addEventListener('click', () => setCollapsed(!legend.classList.contains('collapsed')));
+legendHeader.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); legendHeader.click(); } });
 
+ZONE_ORDER.forEach(key => {
+  const ui = ZONE_UI[key];
   const card = document.createElement('div');
   card.className = 'zone-card';
   card.style.borderLeftColor = ui.color;
-
-  const cb = document.createElement('input');
-  cb.type = 'checkbox'; cb.checked = true;
-  cb.className = 'zone-toggle';
-  cb.style.accentColor = ui.color;
-  cb.id = 'cb-' + key;
-  checkboxes[key] = cb;
-
-  const worksHtml = ui.works.map(w =>
-    `<div class="work-item">${w.emoji} ${w.label}</div>`
-  ).join('');
-
   card.innerHTML = `
-    <div class="zone-header">
-      <label for="cb-${key}" style="display:flex;align-items:center;gap:8px;cursor:pointer;width:100%">
+    <div class="zone-row">
+      <label>
+        <input type="checkbox" class="zone-toggle" id="cb-${key}" checked style="accent-color:${ui.color}">
         <span class="zone-emoji">${ui.emoji}</span>
         <span class="zone-name">${ui.name}</span>
       </label>
+      <button class="zone-more" aria-label="Show details">Info ▾</button>
     </div>
-    <div class="zone-desc">${ui.desc}</div>
-    <div class="zone-works">${worksHtml}</div>
-  `;
-  card.querySelector('.zone-header').prepend(cb);
+    <div class="zone-details">
+      <div class="zone-desc">${ui.desc}</div>
+      ${ui.works.map(w => `<div class="work-item">${w.emoji} ${w.label}</div>`).join('')}
+    </div>`;
+  card.querySelector('.zone-more').addEventListener('click', e => {
+    const open = card.classList.toggle('open');
+    e.currentTarget.textContent = open ? 'Info ▴' : 'Info ▾';
+  });
+  checkboxes[key] = card.querySelector('input');
   legendScroll.appendChild(card);
 });
 
-/* ── Zone Leaflet layers ──────────────────────────────────────────────────── */
-const zoneLayers = {};
-Object.keys(ZONE_UI).forEach(key => {
-  zoneLayers[key] = L.layerGroup().addTo(map);
-});
+/* ── Rendering: each postcode drawn once, coloured by first ticked zone ──── */
+const BASE  = { weight: 1, opacity: 0.9, fillOpacity: 0.45 };
+const HOVER = { weight: 2.5, fillOpacity: 0.7 };
+const renderer = L.canvas({ padding: 0.5, tolerance: 3 });
 
-function toggleZone(key, visible) {
-  if (visible) map.addLayer(zoneLayers[key]);
-  else map.removeLayer(zoneLayers[key]);
+let polyData = null;     // GeoJSON FeatureCollection (postcodes with an ABS boundary)
+let towns = {};          // postcode → { s: state, t: [towns], c: [lat,lng] | null, po: 0|1 }
+let polyLayer = null;
+const layerByPc = {};
+let searchMarker = null;
+
+const activeZones = () => ZONE_ORDER.filter(k => checkboxes[k].checked);
+const displayZone = (zones, active) => active.find(k => zones.includes(k));
+const zonesFor = pc => POSTCODES_DATA.getZones(pc);
+
+function render() {
+  const active = activeZones();
+  if (polyLayer) map.removeLayer(polyLayer);
+  for (const k in layerByPc) delete layerByPc[k];
+  polyLayer = L.geoJSON(polyData, {
+    renderer,
+    filter: f => !!displayZone(f.properties.zones, active),
+    style: f => {
+      const c = ZONE_UI[displayZone(f.properties.zones, active)].color;
+      return { ...BASE, color: c, fillColor: c };
+    },
+    onEachFeature: (f, layer) => {
+      const pc = f.properties.postcode;
+      layerByPc[pc] = layer;
+      layer.bindPopup(() => buildPopup(pc), { maxWidth: 290, ...popupPadding() });
+      layer.on('mouseover', e => e.target.setStyle(HOVER));
+      layer.on('mouseout',  e => polyLayer.resetStyle(e.target));
+    }
+  }).addTo(map);
+
+  /* Count every eligible postcode for the ticked zones, including PO-box ones. */
+  const all = new Set([...Object.keys(towns), ...polyData.features.map(f => f.properties.postcode)]);
+  let n = 0;
+  for (const pc of all) if (displayZone(zonesFor(pc), active)) n++;
+  document.getElementById('stat-n').textContent = n.toLocaleString();
 }
 
-Object.entries(checkboxes).forEach(([key, cb]) => {
-  cb.addEventListener('change', () => {
-    toggleZone(key, cb.checked);
-    updateCount();
-  });
-});
-
+Object.values(checkboxes).forEach(cb => cb.addEventListener('change', render));
 document.getElementById('legend-toggle-all').addEventListener('click', () => {
   const anyOn = Object.values(checkboxes).some(cb => cb.checked);
-  Object.entries(checkboxes).forEach(([key, cb]) => {
-    cb.checked = !anyOn;
-    toggleZone(key, !anyOn);
-  });
-  updateCount();
+  Object.values(checkboxes).forEach(cb => { cb.checked = !anyOn; });
+  render();
 });
 
-/* ── Popup builder ────────────────────────────────────────────────────────── */
-function buildPopup(postcode, state, zones) {
-  const badges = zones.map(zk => {
-    const ui = ZONE_UI[zk];
-    return `<span class="zone-badge" style="background:${ui.color}">${ui.emoji} ${ui.name}</span>`;
-  }).join('');
-  return `<div class="pc-popup">
-    <div class="pc-num">📮 ${postcode}</div>
-    <div class="pc-state">${state || ''}</div>
-    <div class="zones-title">Eligible Zones</div>
-    ${badges}
-  </div>`;
-}
+/* ── Popup ────────────────────────────────────────────────────────────────── */
+const TOWN_PREVIEW = 8;
+function buildPopup(pc) {
+  const info = towns[pc] || { s: POSTCODES_DATA.classify(pc), t: [], po: 0 };
+  const zones = zonesFor(pc);
+  const el = document.createElement('div');
+  el.className = 'pc-popup';
 
-/* ── Poly hover handlers ─────────────────────────────────────────────────── */
-function onOver(e) {
-  e.target.setStyle({ weight: 2.5, fillOpacity: 0.65 });
-  e.target.bringToFront();
-}
-function onOut(e) {
-  e.target.setStyle({ weight: 1.2, fillOpacity: 0.38 });
-}
+  const list = info.t;
+  const shown = list.slice(0, TOWN_PREVIEW).map(esc).join(', ');
+  const more = list.length > TOWN_PREVIEW
+    ? ` <button class="more-towns">+${list.length - TOWN_PREVIEW} more</button>` : '';
+  const townHtml = list.length ? shown + more : '<span style="color:#94a3b8">Town name not available</span>';
 
-/* ── Load & render ────────────────────────────────────────────────────────── */
-window._allFeatures = [];
-window._fallbackFeatures = [];
-
-function updateCount() {
-  const active = Object.entries(checkboxes).filter(([,cb]) => cb.checked).map(([k]) => k);
-  const polyCount = (window._allFeatures || []).filter(f => f.properties.zones.some(z => active.includes(z))).length;
-  const fbCount   = (window._fallbackFeatures || []).filter(f => f.zones.some(z => active.includes(z))).length;
-  document.getElementById('stat-n').textContent = polyCount + fbCount;
-}
-
-function circleOver(e) { e.target.setStyle({ weight: 2.5, fillOpacity: 0.65 }); }
-function circleOut(e)  { e.target.setStyle({ weight: 1.2, fillOpacity: 0.38 }); }
-
-const polyPromise = fetch('postcodes.geojson')
-  .then(r => { if (!r.ok) throw new Error('postcodes.geojson ' + r.status); return r.json(); })
-  .then(geojson => {
-    window._allFeatures = geojson.features;
-    geojson.features.forEach(feature => {
-      const { postcode, state, zones } = feature.properties;
-      const popup = buildPopup(postcode, state, zones);
-      zones.forEach(zk => {
+  const zoneHtml = zones.length
+    ? `<div class="zones-title">Eligible zones</div>` + zones.map(zk => {
         const ui = ZONE_UI[zk];
-        L.geoJSON(feature, {
-          style: { color: ui.color, weight: 1.2, opacity: 0.9, fillColor: ui.color, fillOpacity: 0.38 }
-        })
-          .bindPopup(popup)
-          .on('mouseover', onOver)
-          .on('mouseout', onOut)
-          .addTo(zoneLayers[zk]);
-      });
-    });
+        return `<span class="zone-badge" style="background:${ui.color}">${ui.emoji} ${ui.name}</span>`;
+      }).join('')
+    : `<div class="pc-none">Not in any 462 specified-work area.</div>`;
+
+  const note = info.po
+    ? `<div class="pc-note">PO-box postcode, so it has no area on the map. Pin shows the post office's approximate location.</div>` : '';
+
+  el.innerHTML = `
+    <div><span class="pc-num">📮 ${esc(pc)}</span><span class="pc-state">${esc(info.s || '')}</span></div>
+    <div class="pc-towns">${townHtml}</div>
+    ${zoneHtml}${note}`;
+  const btn = el.querySelector('.more-towns');
+  if (btn) btn.addEventListener('click', () => {
+    el.querySelector('.pc-towns').textContent = list.join(', ');
   });
+  return el;
+}
 
-/* Fallback: postcodes with no ABS polygon — shown as geographic circles (~15 km radius) */
-const fbPromise = fetch('postcodes-fallback.json')
-  .then(r => r.ok ? r.json() : [])
-  .then(fallbacks => {
-    window._fallbackFeatures = fallbacks;
-    fallbacks.forEach(fb => {
-      const { postcode, state, zones, lat, lng } = fb;
-      if (!lat || !lng) return;
-      const popup = buildPopup(postcode, state, zones);
-      zones.forEach(zk => {
-        const ui = ZONE_UI[zk];
-        L.circle([lat, lng], {
-          radius: 15000,
-          color: ui.color, weight: 1.2, opacity: 0.9,
-          fillColor: ui.color, fillOpacity: 0.38
-        })
-          .bindPopup(popup)
-          .on('mouseover', circleOver)
-          .on('mouseout', circleOut)
-          .addTo(zoneLayers[zk]);
-      });
+/* ── Search: postcode or town ─────────────────────────────────────────────── */
+const input = document.getElementById('search');
+const results = document.getElementById('results');
+const clearBtn = document.getElementById('search-clear');
+let townIndex = [];      // [{ name, key, pc }]
+let current = [];
+let sel = -1;
+
+function buildTownIndex() {
+  townIndex = [];
+  for (const pc in towns) for (const name of towns[pc].t) townIndex.push({ name, key: name.toLowerCase(), pc });
+  townIndex.sort((a, b) => a.key.localeCompare(b.key) || a.pc.localeCompare(b.pc));
+}
+
+function search(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return [];
+  if (/^\d{1,4}$/.test(q)) {
+    return Object.keys(towns).filter(pc => pc.startsWith(q) || pc.startsWith('0' + q))
+      .slice(0, 30).map(pc => ({ pc, label: towns[pc].t.slice(0, 3).join(', ') + (towns[pc].t.length > 3 ? '…' : '') }));
+  }
+  const starts = [], contains = [];
+  for (const t of townIndex) {
+    if (t.key.startsWith(q)) starts.push(t);
+    else if (contains.length < 30 && t.key.includes(q)) contains.push(t);
+    if (starts.length >= 30) break;
+  }
+  return [...starts, ...contains].slice(0, 30).map(t => ({ pc: t.pc, label: t.name }));
+}
+
+function showResults(list) {
+  current = list; sel = -1;
+  results.innerHTML = '';
+  if (!input.value.trim()) { results.style.display = 'none'; return; }
+  if (!list.length) {
+    results.innerHTML = '<li class="r-none">No matching postcode or town</li>';
+  } else {
+    list.forEach((r, i) => {
+      const li = document.createElement('li');
+      const z = zonesFor(r.pc);
+      const dots = z.map(k => `<span class="r-dot" style="background:${ZONE_UI[k].color}" title="${ZONE_UI[k].name}"></span>`).join('');
+      li.innerHTML = `<span class="r-pc">${esc(r.pc)}</span>${esc(r.label)} <span class="r-sub">${esc(towns[r.pc].s)}</span>${dots || ' <span class="r-sub">· not eligible</span>'}`;
+      li.addEventListener('click', () => choose(i));
+      results.appendChild(li);
     });
-  })
-  .catch(() => { /* fallback file is optional */ });
+  }
+  results.style.display = 'block';
+}
 
-Promise.all([polyPromise, fbPromise])
+function choose(i) {
+  const r = current[i]; if (!r) return;
+  results.style.display = 'none';
+  input.value = `${r.pc} ${r.label}`.trim();
+  input.blur();
+  goTo(r.pc);
+}
+
+/* Run fn after the map finishes moving. Listener goes on BEFORE the move: big
+   jumps finish synchronously, and a no-op move never fires moveend at all. */
+function afterMove(move, fn) {
+  let done = false;
+  const go = () => { if (!done) { done = true; fn(); } };
+  map.once('moveend', go);
+  move();
+  setTimeout(go, 800);
+}
+
+function goTo(pc) {
+  if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; }
+  const layer = layerByPc[pc];
+  const opts = { maxWidth: 290, ...popupPadding() };
+  if (layer) {
+    afterMove(
+      () => map.fitBounds(layer.getBounds(), { maxZoom: 11, paddingTopLeft: opts.autoPanPaddingTopLeft, paddingBottomRight: opts.autoPanPaddingBottomRight }),
+      () => layer.openPopup());
+    return;
+  }
+  /* No drawn area: PO-box postcode, or its zone is unticked / not eligible. */
+  const c = towns[pc] && towns[pc].c;
+  if (c) {
+    searchMarker = L.marker(c).addTo(map).bindPopup(buildPopup(pc), opts);
+    afterMove(() => map.setView(c, Math.max(map.getZoom(), 10)),
+              () => searchMarker && searchMarker.openPopup());
+  } else {
+    L.popup(opts).setLatLng(map.getCenter()).setContent(buildPopup(pc)).openOn(map);
+  }
+}
+
+input.addEventListener('input', () => {
+  clearBtn.style.display = input.value ? 'block' : 'none';
+  showResults(search(input.value));
+});
+input.addEventListener('focus', () => { if (input.value) showResults(search(input.value)); if (isPhone()) setCollapsed(true); });
+input.addEventListener('keydown', e => {
+  const items = results.querySelectorAll('li:not(.r-none)');
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    sel = Math.max(0, Math.min(items.length - 1, sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    items.forEach((li, i) => li.classList.toggle('sel', i === sel));
+  } else if (e.key === 'Enter') {
+    e.preventDefault(); choose(sel >= 0 ? sel : 0);
+  } else if (e.key === 'Escape') {
+    results.style.display = 'none'; input.blur();
+  }
+});
+clearBtn.addEventListener('click', () => {
+  input.value = ''; clearBtn.style.display = 'none'; results.style.display = 'none';
+  if (searchMarker) { map.removeLayer(searchMarker); searchMarker = null; }
+  input.focus();
+});
+map.on('click', () => { results.style.display = 'none'; });
+
+/* ── Load ─────────────────────────────────────────────────────────────────── */
+const getJSON = url => fetch(url).then(r => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); });
+
+Promise.all([
+  getJSON('postcodes.geojson').then(g => { polyData = g; }),
+  getJSON('towns.json').then(t => { towns = t; }).catch(err => console.warn('towns.json unavailable', err))
+])
   .then(() => {
-    updateCount();
+    buildTownIndex();
+    render();
     document.getElementById('loading').style.display = 'none';
   })
   .catch(err => {
